@@ -6,7 +6,6 @@
     import JSON, NodeJS_24_jll
 
     const PagePort = Base.get_extension(Isolates, :IsolatesWasmPagesExt).PagePort
-    const WorkerPort = Base.get_extension(Isolates, :IsolatesWasmPagesExt).WorkerPort
 
     ## services (natively too)
 
@@ -202,19 +201,13 @@
     end
 end
 
-@testitem "web_worker: the computation's type must be inferred concrete" setup = [Web] begin
-    struct Unstable{L}
-        link::L
-        x::Any
-    end
-    Unstable(link) = rand(Bool) ? Unstable(link, 1) : 2
-    using .Web: Ping, Pong, Echo
-    s = Service(Unstable, Tuple{Ping}, Tuple{Pong})
-    @test_throws ArgumentError("the computation $Unstable(link) is inferred as Union{Int64, $Unstable{$(Isolates.Link{Tuple{Pong}, Tuple{Ping}, Web.WorkerPort})}}, not a concrete type") Isolates.web_worker(s)
+@testitem "web_worker: the module of a service's worker" setup = [Web] begin
     m = Isolates.web_worker(Web.ECHO)
     @test m.name == Isolates.service_name(Web.ECHO)
-    @test [e.name for p in m.parts for e in p.entries] == ["isolates_start", "isolates_tick"]
-    @test Isolates.web_worker(Web.ECHO).name == m.name   # again: the same slot
+    p = only(m.parts)
+    @test [e.name for e in p.entries] == ["isolates_main"]
+    @test basename(only(p.js).file) == "isolates_service.mjs"
+    @test only(p.js).suspending
 end
 
 @testitem "browser: services in Web Workers of a page in headless Chromium" setup = [Web] begin
@@ -245,13 +238,15 @@ end
         "busy" => """$(js.x) const id = x.runner_connect(), steps = 5000;
             const stepsGot = () => P.got[id]?.filter(([k]) => k === 2).length ?? 0;
             const pinged = (i) => P.got[id]?.some(([k, v]) => k === 3 && v === i);
+            const pongs = () => P.got[id]?.filter(([k]) => k === 1).length ?? 0;
             x.runner_start(id, BigInt(steps));
             await P.until(x.runner_poll, id, () => stepsGot() >= 1);
             x.runner_ping(id, 1n);
             await P.until(x.runner_poll, id, () => pinged(1));
             x.runner_ping(id, 2n); x.runner_ping(id, 3n);
             await P.until(x.runner_poll, id, () => pinged(3));
-            await P.until(x.runner_poll, id, () => stepsGot() >= steps);
+            // the last step's three Pongs come after its Step: until those
+            await P.until(x.runner_poll, id, () => pongs() >= 3 * steps);
             return { steps, got: P.got[id] };""",
         "big" => """$(js.x) const id = x.doubler_connect(), n = 1000000; x.doubler_send(id, 10n);
             await P.until(x.doubler_poll, id, () => ($(js.n))(id) >= 2);

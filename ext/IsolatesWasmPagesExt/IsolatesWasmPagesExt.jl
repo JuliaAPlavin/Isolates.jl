@@ -1,11 +1,11 @@
 module IsolatesWasmPagesExt
 
-import Isolates: send, foreach_received, web_page_part, web_worker
-using Isolates: Isolates, Service, Link, ServiceFailed, receive!, busy, step!, service_name, encode_frame, decode_frame
+import Isolates: send, foreach_received, web_page_part, web_worker, wait_message, between_steps, stop
+using Isolates: Isolates, Service, Link, ServiceFailed, run_service, service_name, encode_frame, decode_frame
 using WasmPages: Part, JSPart, WasmModule
 using WasmPages.WasmCodegen: Entry
 
-# the imports of module "isolates", C ABI: `isolates_page.mjs` gives the page's, `isolates_worker.mjs` the worker's
+# the imports of module "isolates", C ABI: `isolates_page.mjs` gives the page's, `isolates_service.mjs` the worker's
 const IMPORTS = "isolates"
 
 ## the page: the user's end of a connection, to a Web Worker
@@ -58,66 +58,31 @@ function send(link::Link{Send, <:Tuple, WorkerPort}, msg) where {Send}
     ccall((:post, IMPORTS), Cvoid, (Ptr{UInt8}, Csize_t), frame, length(frame))
 end
 
-fail(text::String) = ccall((:fail, IMPORTS), Cvoid, (Ptr{UInt8}, Csize_t), text, ncodeunits(text))
-
-"""
-The slot of each service's computation (`slot(service)`, defined by `web_worker`): a constant `Ref`, in the worker's
-image as an object of its own, set by `isolates_start`.
-"""
-function slot end
-
-"`isolates_start(service)` (entry): the computation `S(link)`, into its slot."
-function isolates_start(service::Service{S, In, Out}) where {S, In, Out}
-    try
-        slot(service)[] = S(Link{Out, In}(WorkerPort()))
-    catch e
-        fail(sprint(showerror, e))
-    end
-    nothing
-end
-
-"""
-`isolates_tick(service)` (entry): deliver every arrived message by `receive!`, then `step!` if busy; whether it is
-still busy (`Int32`).
-"""
-function isolates_tick(service::Service{S, In, Out}) where {S, In, Out}
-    try
-        s = slot(service)[]
-        while true
-            n = ccall((:next, IMPORTS), Int64, ())
-            n < 0 && break
-            bytes = Vector{UInt8}(undef, n)
-            ccall((:take, IMPORTS), Cvoid, (Ptr{UInt8}, Csize_t), bytes, n)
-            decode_frame(m -> receive!(s, m), In, bytes)
-        end
-        busy(s) && step!(s)
-        Int32(busy(s))
-    catch e
-        fail(sprint(showerror, e))
-        Int32(0)
+function foreach_received(f::F, ::Link{<:Tuple, Receive, WorkerPort}) where {F, Receive}
+    while true
+        n = ccall((:next, IMPORTS), Int64, ())
+        n < 0 && return nothing
+        bytes = Vector{UInt8}(undef, n)
+        ccall((:take, IMPORTS), Cvoid, (Ptr{UInt8}, Csize_t), bytes, n)
+        decode_frame(f, Receive, bytes)
     end
 end
 
-# the slots defined, by service type
-const SLOTS = IdDict{Type, Symbol}()
+# suspending imports: until a message arrived; until the worker's other tasks (the page's messages) ran
+wait_message(::Link{<:Tuple, <:Tuple, WorkerPort}) = ccall((:wait, IMPORTS), Cvoid, ())
+between_steps(::Link{<:Tuple, <:Tuple, WorkerPort}) = ccall((:pause, IMPORTS), Cvoid, ())
+stop(::Link{<:Tuple, <:Tuple, WorkerPort}, text::String) =
+    ccall((:fail, IMPORTS), Cvoid, (Ptr{UInt8}, Csize_t), text, ncodeunits(text))
 
-function web_worker(service::Service{S, In, Out}, parts::Part...) where {S, In, Out}
-    T = Core.Compiler.return_type(S, Tuple{Link{Out, In, WorkerPort}})
-    # (Union{}: it always throws)
-    isconcretetype(T) || T === Union{} ||
-        throw(ArgumentError(string("the computation ", S, "(link) is inferred as ", T, ", not a concrete type")))
-    get!(SLOTS, typeof(service)) do
-        name = Symbol(:slot_, length(SLOTS) + 1)
-        @eval begin
-            const $name = Ref{$T}()
-            slot(::$(typeof(service))) = $name
-        end
-        name
-    end
+"`isolates_main(service)` (entry): the computation's loop; returns only after the computation failed."
+isolates_main(::Service{S, In, Out}) where {S, In, Out} = run_service(S, Link{Out, In}(WorkerPort()))
+
+const SERVICE_JS = joinpath(@__DIR__, "isolates_service.mjs")
+
+web_worker(service::Service, parts::Part...) =
     WasmModule(service_name(service),
-               Part(entries = [Entry(isolates_start, (typeof(service),)), Entry(isolates_tick, (typeof(service),))],
-                    config = (; import_libraries = [IMPORTS])),
+               Part(entries = [Entry(isolates_main, (typeof(service),))],
+                    js = [JSPart(file = SERVICE_JS, import_libraries = [IMPORTS], suspending = true)]),
                parts...)
-end
 
 end

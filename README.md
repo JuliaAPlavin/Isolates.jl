@@ -52,15 +52,18 @@ WasmPages.build("dist", WasmModule("main", Isolates.web_page_part(), app_parts..
 - `Isolates.web_page_part()`: in the page's module, `connect(service)` starts a Web Worker (`isolates_worker.mjs`)
   that loads the module of the service, `Isolates.web_worker(service, parts...)`, named
   `Isolates.service_name(service)`.
-- Messages travel encoded (frames below), transferred, not copied. The worker runs the same loop as natively, one
-  `isolates_tick` per task (a `MessageChannel` message to itself, which unlike nested `setTimeout(0)` is not clamped),
-  so that the page's messages arrive between steps.
+- Messages travel encoded (frames below), transferred, not copied. The worker runs the same loop as natively (one
+  export, `isolates_main`), suspended by WebAssembly JavaScript Promise Integration (JSPI) while it waits for a message
+  and after each step until the worker's next task (a `MessageChannel` message to itself, which unlike nested
+  `setTimeout(0)` is not clamped), so that the page's messages arrive between steps.
+- Workers need a browser with JSPI: Chrome 137, Firefox 153, Safari 27 or later. Elsewhere the worker fails to load
+  its module, and `foreach_received` throws `ServiceFailed` saying so.
 - Failures that end as `ServiceFailed`: a Julia exception in `S(link)`, `receive!` or `step!` (its `showerror` text,
   as natively where the Wasm module can compile that `showerror`); a trap or JavaScript error in the worker's module
   (`String(e)`, e.g. `RuntimeError: memory access out of bounds`); the module failing to load
   (`Error: missing imports: ...`); the worker's error event (its message, else `Worker <name>: error event`).
-- The computation is compiled for the type `S(link)` returns: it must be inferred concrete, so store the link with a
-  concrete type (a type parameter, as `Squarer{L}` with `link::L`).
+- The computation's calls are compiled statically: `S(link)` must be inferred concrete, so store the link with a
+  concrete type (a type parameter, as `Squarer{L}` with `link::L`); otherwise compiling the worker fails.
 - `service_name(service)`: `S` written out fully qualified, with its parameters (`type_string`), every byte but ASCII
   letters, digits and `.` as `_` and two hex digits: `SynchrayWeb.RenderSession{SynchrayWeb.WebGPUDevice}` is
   `SynchrayWeb.RenderSession_7BSynchrayWeb.WebGPUDevice_7D`.

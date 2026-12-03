@@ -135,24 +135,31 @@ function connect(::Service{S, In, Out}) where {S, In, Out}
     Link{In, Out}(Channels(to, from))
 end
 
-function run_service(::Type{S}, link::Link{Out, In, <:Channels}) where {S, Out, In}
-    inbox = link.transport.from
+"""
+The loop of a computation of type `S`, at the service's end `link` of its connection, natively and in the browser: if
+not `busy`, wait for a message; deliver every arrived message by `receive!`; if `busy`, `step!`, then let other work
+run. An exception stops it: the user's end then gets the `ServiceFailed`. The transport gives `wait_message(link)`,
+`between_steps(link)` and `stop(link, text)`.
+"""
+function run_service(::Type{S}, link::Link) where {S}
     try
         s = S(link)
         while true
-            busy(s) || wait(inbox)
-            while isready(inbox)
-                with_concrete(m -> receive!(s, m), take!(inbox), In)
-            end
+            busy(s) || wait_message(link)
+            foreach_received(m -> receive!(s, m), link)
             if busy(s)
                 step!(s)
-                yield()
+                between_steps(link)
             end
         end
     catch e
-        close(link.transport.to, ServiceFailed(sprint(showerror, e)))
+        stop(link, sprint(showerror, e))
     end
 end
+
+wait_message(link::Link{<:Tuple, <:Tuple, <:Channels}) = wait(link.transport.from)
+between_steps(::Link{<:Tuple, <:Tuple, <:Channels}) = yield()
+stop(link::Link{<:Tuple, <:Tuple, <:Channels}, text::String) = close(link.transport.to, ServiceFailed(text))
 
 function send(link::Link{Send, <:Tuple, <:Channels}, msg) where {Send}
     message_index(typeof(msg), Send)
@@ -188,7 +195,7 @@ function web_page_part end
     web_worker(service, parts::WasmPages.Part...) -> WasmPages.WasmModule
 
 The module of `service`'s Web Worker, named `service_name(service)`, with `parts` (what the computation needs beyond
-Isolates, e.g. its own imports). Call it at build time, not while a package precompiles: it defines the slot holding
-the computation. The computation's type `S(link)` returns must be inferred concrete.
+Isolates, e.g. its own imports). It runs the computation's loop as natively, suspended while it waits for a message
+and between steps (WebAssembly JavaScript Promise Integration).
 """
 function web_worker end
