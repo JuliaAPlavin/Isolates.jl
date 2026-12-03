@@ -1,11 +1,8 @@
 """
     Service(S, In::Type{<:Tuple}, Out::Type{<:Tuple})
 
-A computation of type `S` isolated from its user, reached only by messages of the types of `In`, answering with
-messages of the types of `Out`. The app defines `S(link)` (`link`: a `Link{Out,In}` to send replies on),
-`receive!(s, msg)` for each type of `In`, `busy(s)::Bool` and `step!(s)` (bounded work; may `send` any number of
-replies). Every type of `In` and `Out` must be concrete, distinct and encodable: checked here (`ArgumentError`),
-natively too.
+A computation of type `S` taking messages of the types of `In`, replying with those of `Out` (concrete, distinct,
+encodable). The app defines `S(link::Link{Out,In})`, `receive!(s, msg)` per type of `In`, `busy(s)` and `step!(s)`.
 """
 struct Service{S, In<:Tuple, Out<:Tuple}
     function Service{S, In, Out}() where {S, In<:Tuple, Out<:Tuple}
@@ -24,18 +21,13 @@ end
 """
     service_name(service) -> String
 
-The name of `service`'s computation, distinct for every type `S` (type parameters included), and a name of a file (of
-its Web Worker's module): `S` written out fully qualified (`type_string`), with every byte but ASCII letters, digits and
-`.` written as `_` and its two uppercase hex digits. `SynchrayWeb.RenderSession{SynchrayWeb.WebGPUDevice}` →
-`SynchrayWeb.RenderSession_7BSynchrayWeb.WebGPUDevice_7D`. A constant: generated.
+A file name unique per `S` (parameters included): `S` fully qualified, bytes other than ASCII letters, digits and `.`
+as `_` and two hex digits. `M.Worker{M.Fast}` → `M.Worker_7BM.Fast_7D`.
 """
 @generated service_name(::Service{S}) where {S} = escape_name(type_string(S))
 
 """
-`T` written out: a type by its module path and name, then its parameters in braces, comma-separated; a union as
-`Union{...}` of its members; a type variable by its name; another parameter value by `repr`, inside its type's
-name and parentheses unless an `Int64`, `Float64`, `Bool`, `Char`, `Symbol`, `nothing` or `String`. Independent of what is
-visible where it is printed.
+`T` written out fully qualified, independent of what is visible where it is printed.
 """
 function type_string(@nospecialize(T))
     T isa TypeVar && return string(T.name)
@@ -72,11 +64,9 @@ Link{Send, Receive}(transport::T) where {Send, Receive, T} = Link{Send, Receive,
 """
     connect(service) -> Link{In,Out}
 
-Start the computation, return the user's end. Natively: `S(link)` on a new task (`Threads.@spawn`, :default) running
-the loop; in the browser: a Web Worker running the module compiled for `service`. Each call starts a new independent
-computation. Loop: if !busy(s) wait for a message; deliver every arrived message in order by `receive!`; if busy(s)
-`step!(s)` (natively then `yield()`); repeat. An exception stops it: the other end's `foreach_received` then throws
-`ServiceFailed`.
+Start a new computation (natively a task, in the browser a Web Worker); return the user's end. Loop: if not `busy`,
+wait for a message; `receive!` all arrived; if `busy`, `step!`. An exception stops it: the user's `foreach_received`
+then throws `ServiceFailed`.
 """
 function connect end
 
@@ -129,9 +119,7 @@ function connect(::Service{S, In, Out}) where {S, In, Out}
 end
 
 """
-The loop of a computation of type `S`, at the service's end `link` of its connection, natively and in the browser:
-`serve!` repeated. An exception stops it: the user's end then gets the `ServiceFailed`. The transport gives
-`wait_message(link)`, `between_steps(link)` and `stop(link, text)`.
+The computation's loop, both transports. A transport gives `wait_message`, `between_steps` and `stop`.
 """
 function run_service(::Type{S}, link::Link) where {S}
     try
@@ -145,10 +133,8 @@ function run_service(::Type{S}, link::Link) where {S}
 end
 
 """
-One turn of the loop of the computation `s`: if not `busy`, wait for a message; deliver every arrived message by
-`receive!`; if `busy`, `step!`, then let other work run. A function of its own, returning every turn: a WebAssembly
-engine runs a call in the code it had when called (no on-stack replacement), so the work of a loop that never returns
-gets optimized code only in calls of its own.
+One turn of the loop. A call of its own: without on-stack replacement, a Wasm engine optimizes a never-returning
+loop's work only in such calls.
 """
 @noinline function serve!(s, link::Link)
     busy(s) || wait_message(link)
@@ -189,16 +175,13 @@ end
 """
     web_page_part() -> WasmPages.Part
 
-The part of a page's main module that lets it `connect` to services: each in a Web Worker running the module
-`web_worker(service)` built next to it.
+The part of a page's module that lets it `connect` to services (`web_worker` modules built next to it).
 """
 function web_page_part end
 
 """
     web_worker(service, parts::WasmPages.Part...) -> WasmPages.WasmModule
 
-The module of `service`'s Web Worker, named `service_name(service)`, with `parts` (what the computation needs beyond
-Isolates, e.g. its own imports). It runs the computation's loop as natively, suspended while it waits for a message
-and between steps (WebAssembly JavaScript Promise Integration).
+The module of `service`'s Web Worker, named `service_name(service)`, with the computation's own `parts`.
 """
 function web_worker end
