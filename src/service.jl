@@ -24,19 +24,12 @@ end
 """
     service_name(service) -> String
 
-The name of `service`'s computation, distinct for every type `S` (type parameters included), and a file name (of its
-Web Worker's module): `S` written out fully qualified (`type_string`), with every byte but ASCII letters, digits and
+The name of `service`'s computation, distinct for every type `S` (type parameters included), and a name of a file (of
+its Web Worker's module): `S` written out fully qualified (`type_string`), with every byte but ASCII letters, digits and
 `.` written as `_` and its two uppercase hex digits. `SynchrayWeb.RenderSession{SynchrayWeb.WebGPUDevice}` →
 `SynchrayWeb.RenderSession_7BSynchrayWeb.WebGPUDevice_7D`. A constant: generated.
 """
-@generated function service_name(::Service{S}) where {S}
-    name = escape_name(type_string(S))
-    ncodeunits(name) <= MAX_NAME ? name :
-        :(throw(ArgumentError(string("the service name of ", $S, " is longer than ", $MAX_NAME, " bytes: ", $name))))
-end
-
-# a file name of the name and the longest suffix of a module's files (`.c.wasm`) fits 255 bytes
-const MAX_NAME = 255 - ncodeunits(".c.wasm")
+@generated service_name(::Service{S}) where {S} = escape_name(type_string(S))
 
 """
 `T` written out: a type by its module path and name, then its parameters in braces, comma-separated; a union as

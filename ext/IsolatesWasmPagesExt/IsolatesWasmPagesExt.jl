@@ -15,12 +15,6 @@ struct PagePort
     id::Int32
 end
 
-"`connect(service)` in the page (`connect_patch.jl`)."
-function web_connect(service::Service{S, In, Out}) where {S, In, Out}
-    name = service_name(service)
-    Link{In, Out}(PagePort(ccall((:connect, IMPORTS), Int32, (Ptr{UInt8}, Csize_t), name, ncodeunits(name))))
-end
-
 function send(link::Link{Send, <:Tuple, PagePort}, msg) where {Send}
     frame = encode_frame(msg, Send)
     ccall((:send, IMPORTS), Cvoid, (Int32, Ptr{UInt8}, Csize_t), link.transport.id, frame, length(frame))

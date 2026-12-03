@@ -200,6 +200,4 @@ end
         @test occursin(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", name(S))
     end
     @test (@inferred service_name(Service(Some{Int8}, Tuple{}, Tuple{}))) == "Base.Some_7BCore.Int8_7D"
-    long = Val{ntuple(identity, 100)}
-    @test_throws ArgumentError name(long)
 end

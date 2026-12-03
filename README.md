@@ -52,7 +52,8 @@ WasmPages.build("dist", WasmModule("main", Isolates.web_page_part(), app_parts..
 - `Isolates.web_page_part()`: in the page's module, `connect(service)` starts a Web Worker (WasmPages'
   `wasm_pages_worker.mjs`) that loads the module of the service, `Isolates.web_worker(service, parts...)`, named
   `Isolates.service_name(service)`.
-- Messages travel encoded (frames below), transferred, not copied. The worker runs the same loop as natively (one
+- Messages travel encoded (frames below), copied once each way between Julia's and JavaScript's memory and transferred
+  between the threads. The worker runs the same loop as natively (one
   export, `isolates_main`), suspended by WebAssembly JavaScript Promise Integration (JSPI) while it waits for a message
   and after each step until the worker's next task (a `MessageChannel` message to itself, which unlike nested
   `setTimeout(0)` is not clamped), so that the page's messages arrive between steps.

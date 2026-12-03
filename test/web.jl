@@ -214,6 +214,8 @@ end
     m = WasmPages.merge_parts(WasmModule("main", Isolates.web_page_part(), Isolates.web_page_part()))
     @test basename.(getfield.(m.js, :file)) == ["isolates_page.mjs", "isolates_frames.mjs"]
     @test length(m.config.extra_patches) == 1
+    # a service name too long for the module's files
+    @test_throws ArgumentError Isolates.web_worker(Service(Val{ntuple(identity, 100)}, Tuple{}, Tuple{}))
 end
 
 @testitem "browser: services in Web Workers of a page in headless Chromium" setup = [Web] begin
