@@ -218,6 +218,22 @@ end
     @test_throws ArgumentError Isolates.web_worker(Service(Val{ntuple(identity, 100)}, Tuple{}, Tuple{}))
 end
 
+@testitem "web_worker: each turn of the loop a function of its own, which the loop calls" setup = [Web] begin
+    import WasmPages
+    using WasmPages: Part
+    using WasmCodegen: WasmCodegen, Config
+    # (function names kept: wasm-opt -g)
+    m = WasmPages.merge_parts(Isolates.web_worker(Web.RUNNER, Part(config = (; optimize = `-O3 -g`))))
+    c = WasmCodegen.compile(m.entries; config = Config(; m.config...))
+    text = mktemp() do path, io
+        write(io, c.bytes)
+        close(io)
+        read(`$(WasmCodegen.Binaryen_jll.wasmdis()) $path`, String)
+    end
+    @test occursin(r"\(func \$serve!_\d+ ", text)
+    @test occursin(r"\(call \$serve!_\d+\n", text)
+end
+
 @testitem "browser: services in Web Workers of a page in headless Chromium" setup = [Web] begin
     using .Web: in_page, Pong, Kind, FAILING, FAILING_CONSTRUCT
     out = Web.build(mktempdir())

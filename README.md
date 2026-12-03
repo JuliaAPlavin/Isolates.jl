@@ -56,7 +56,9 @@ WasmPages.build("dist", WasmModule("main", Isolates.web_page_part(), app_parts..
   between the threads. The worker runs the same loop as natively (one
   export, `isolates_main`), suspended by WebAssembly JavaScript Promise Integration (JSPI) while it waits for a message
   and after each step until the worker's next task (a `MessageChannel` message to itself, which unlike nested
-  `setTimeout(0)` is not clamped), so that the page's messages arrive between steps.
+  `setTimeout(0)` is not clamped), so that the page's messages arrive between steps. Each turn of the loop is a call of
+  its own (`Isolates.serve!`, `@noinline`): a WebAssembly engine runs a call in the code it had when called (no
+  on-stack replacement), so the never-returning loop's work gets the engine's optimized code only in such calls.
 - Workers need a browser with JSPI: Chrome 137, Firefox 153, Safari 27 or later. Elsewhere the worker fails to load
   its module, and `foreach_received` throws `ServiceFailed` saying so.
 - Failures that end as `ServiceFailed`: a Julia exception in `S(link)`, `receive!` or `step!` (its `showerror` text,

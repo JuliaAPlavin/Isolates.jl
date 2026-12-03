@@ -129,25 +129,35 @@ function connect(::Service{S, In, Out}) where {S, In, Out}
 end
 
 """
-The loop of a computation of type `S`, at the service's end `link` of its connection, natively and in the browser: if
-not `busy`, wait for a message; deliver every arrived message by `receive!`; if `busy`, `step!`, then let other work
-run. An exception stops it: the user's end then gets the `ServiceFailed`. The transport gives `wait_message(link)`,
-`between_steps(link)` and `stop(link, text)`.
+The loop of a computation of type `S`, at the service's end `link` of its connection, natively and in the browser:
+`serve!` repeated. An exception stops it: the user's end then gets the `ServiceFailed`. The transport gives
+`wait_message(link)`, `between_steps(link)` and `stop(link, text)`.
 """
 function run_service(::Type{S}, link::Link) where {S}
     try
         s = S(link)
         while true
-            busy(s) || wait_message(link)
-            foreach_received(m -> receive!(s, m), link)
-            if busy(s)
-                step!(s)
-                between_steps(link)
-            end
+            serve!(s, link)
         end
     catch e
         stop(link, sprint(showerror, e))
     end
+end
+
+"""
+One turn of the loop of the computation `s`: if not `busy`, wait for a message; deliver every arrived message by
+`receive!`; if `busy`, `step!`, then let other work run. A function of its own, returning every turn: a WebAssembly
+engine runs a call in the code it had when called (no on-stack replacement), so the work of a loop that never returns
+gets optimized code only in calls of its own.
+"""
+@noinline function serve!(s, link::Link)
+    busy(s) || wait_message(link)
+    foreach_received(m -> receive!(s, m), link)
+    if busy(s)
+        step!(s)
+        between_steps(link)
+    end
+    nothing
 end
 
 wait_message(link::Link{<:Tuple, <:Tuple, <:Channels}) = wait(link.transport.from)
