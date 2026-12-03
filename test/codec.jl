@@ -172,7 +172,10 @@ end
         @test decode_frame(m -> typeof(m), Ts, encode_frame(x, Ts)) === typeof(x)
     end
     @test_throws ArgumentError("frame of message kind 4 of 3") decode_frame(identity, Ts, UInt8[4, 0, 0, 0])
-    @test_throws ArgumentError("frame of message kind 0 of 3") decode_frame(identity, Ts, UInt8[0, 0, 0, 0, 0])
+    @test_throws ArgumentError("frame of message kind -1 of 3") decode_frame(identity, Ts, UInt8[0xff, 0xff, 0xff, 0xff])
+    # kind 0: a failure, its text
+    @test_throws ServiceFailed("boom ∀") decode_frame(identity, Ts, UInt8[0; 0; 0; 0; 8; zeros(7); codeunits("boom ∀")])
+    @test_throws ArgumentError("input of 13 bytes has 1 bytes left over") decode_frame(identity, Ts, UInt8[0; 0; 0; 0; zeros(8); 1])
     @test_throws ArgumentError("input of 6 bytes has 1 bytes left over") decode_frame(identity, Ts, UInt8[1, 0, 0, 0, 0, 0])
     @test_throws ArgumentError decode_frame(identity, Ts, UInt8[2, 0])
 

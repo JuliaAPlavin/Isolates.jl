@@ -29,10 +29,14 @@ end
 "The frame of `msg`, one of the types of `Ts`: `encode((k, msg))`, `k` its type's `message_index` in `Ts`."
 encode_frame(msg, ::Type{Ts}) where {Ts<:Tuple} = encode((message_index(typeof(msg), Ts), msg))
 
-"`f(msg)` of the frame `bytes` of a message of one of the types of `Ts`."
+"""
+`f(msg)` of the frame `bytes` of a message of one of the types of `Ts`; a failure frame (kind 0, the failure's text):
+throws `ServiceFailed`.
+"""
 function decode_frame(f::F, ::Type{Ts}, bytes::AbstractVector{UInt8}) where {F, Ts<:Tuple}
     r = Reader(bytes)
     k = decode!(r, Int32)
+    k == 0 && throw(ServiceFailed(finish(r, decode!(r, String))))
     1 <= k <= fieldcount(Ts) || throw(ArgumentError(string("frame of message kind ", k, " of ", fieldcount(Ts))))
     decode_kind(f, r, k, Ts)
 end

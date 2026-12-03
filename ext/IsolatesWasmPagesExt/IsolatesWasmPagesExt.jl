@@ -1,7 +1,7 @@
 module IsolatesWasmPagesExt
 
 import Isolates: send, foreach_received, web_page_part, web_worker, wait_message, between_steps, stop
-using Isolates: Isolates, Service, Link, ServiceFailed, run_service, service_name, encode_frame, decode_frame
+using Isolates: Isolates, Service, Link, run_service, service_name, encode_frame, decode_frame
 using WasmPages: Part, JSPart, WasmModule
 using WasmPages.WasmCodegen: Entry
 
@@ -26,26 +26,23 @@ function send(link::Link{Send, <:Tuple, PagePort}, msg) where {Send}
     ccall((:send, IMPORTS), Cvoid, (Int32, Ptr{UInt8}, Csize_t), link.transport.id, frame, length(frame))
 end
 
+# (a failure frame stays at the head of the queue: `decode_frame` throws on it, on every call)
 function foreach_received(f::F, link::Link{<:Tuple, Receive, PagePort}) where {F, Receive}
     id = link.transport.id
-    failed = Ref(Int32(0))
     while true
-        n = ccall((:next, IMPORTS), Int64, (Int32, Ptr{Int32}), id, failed)
+        n = ccall((:next, IMPORTS), Int64, (Int32,), id)
         n < 0 && return nothing
         bytes = Vector{UInt8}(undef, n)
         ccall((:take, IMPORTS), Cvoid, (Int32, Ptr{UInt8}, Csize_t), id, bytes, n)
-        failed[] == 1 && throw(ServiceFailed(String(bytes)))
         decode_frame(f, Receive, bytes)
     end
 end
 
-const PAGE_JS = joinpath(@__DIR__, "isolates_page.mjs")
-const WORKER_JS = joinpath(@__DIR__, "isolates_worker.mjs")
-const CONNECT_PATCH = joinpath(@__DIR__, "connect_patch.jl")
+"Failure frames of the page's and the workers' JS parts."
+const FRAMES_JS = JSPart(file = joinpath(@__DIR__, "isolates_frames.mjs"))
 
-web_page_part() = Part(js = [JSPart(file = PAGE_JS, import_libraries = [IMPORTS])],
-                       files = ["isolates_worker.mjs" => WORKER_JS],
-                       config = (; extra_patches = [CONNECT_PATCH],
+web_page_part() = Part(js = [JSPart(file = joinpath(@__DIR__, "isolates_page.mjs"), import_libraries = [IMPORTS]), FRAMES_JS],
+                       config = (; extra_patches = [joinpath(@__DIR__, "connect_patch.jl")],
                                    patch_bindings = [:Isolates => Isolates, :IsolatesWasmPagesExt => @__MODULE__]))
 
 ## the worker: the computation's end
@@ -77,12 +74,11 @@ stop(::Link{<:Tuple, <:Tuple, WorkerPort}, text::String) =
 "`isolates_main(service)` (entry): the computation's loop; returns only after the computation failed."
 isolates_main(::Service{S, In, Out}) where {S, In, Out} = run_service(S, Link{Out, In}(WorkerPort()))
 
-const SERVICE_JS = joinpath(@__DIR__, "isolates_service.mjs")
-
 web_worker(service::Service, parts::Part...) =
     WasmModule(service_name(service),
                Part(entries = [Entry(isolates_main, (typeof(service),))],
-                    js = [JSPart(file = SERVICE_JS, import_libraries = [IMPORTS], suspending = true)]),
+                    js = [JSPart(file = joinpath(@__DIR__, "isolates_service.mjs"), import_libraries = [IMPORTS],
+                                 suspending = true), FRAMES_JS]),
                parts...)
 
 end

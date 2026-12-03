@@ -49,8 +49,8 @@ WasmPages.build("dist", WasmModule("main", Isolates.web_page_part(), app_parts..
                 Isolates.web_worker(SQUARER, worker_parts...); title = "My app")
 ```
 
-- `Isolates.web_page_part()`: in the page's module, `connect(service)` starts a Web Worker (`isolates_worker.mjs`)
-  that loads the module of the service, `Isolates.web_worker(service, parts...)`, named
+- `Isolates.web_page_part()`: in the page's module, `connect(service)` starts a Web Worker (WasmPages'
+  `wasm_pages_worker.mjs`) that loads the module of the service, `Isolates.web_worker(service, parts...)`, named
   `Isolates.service_name(service)`.
 - Messages travel encoded (frames below), transferred, not copied. The worker runs the same loop as natively (one
   export, `isolates_main`), suspended by WebAssembly JavaScript Promise Integration (JSPI) while it waits for a message
@@ -61,7 +61,8 @@ WasmPages.build("dist", WasmModule("main", Isolates.web_page_part(), app_parts..
 - Failures that end as `ServiceFailed`: a Julia exception in `S(link)`, `receive!` or `step!` (its `showerror` text,
   as natively where the Wasm module can compile that `showerror`); a trap or JavaScript error in the worker's module
   (`String(e)`, e.g. `RuntimeError: memory access out of bounds`); the module failing to load
-  (`Error: missing imports: ...`); the worker's error event (its message, else `Worker <name>: error event`).
+  (`Could not load: Error: missing imports: ...`); the worker's error event (its message, else
+  `Worker <name>: error event`).
 - The computation's calls are compiled statically: `S(link)` must be inferred concrete, so store the link with a
   concrete type (a type parameter, as `Squarer{L}` with `link::L`); otherwise compiling the worker fails.
 - `service_name(service)`: `S` written out fully qualified, with its parameters (`type_string`), every byte but ASCII
@@ -102,4 +103,6 @@ check that the Wasm module's bytes equal the native ones.
 ### Frames (browser transport)
 
 A message `msg` of one of the types of `Ts` (the service's `In` from page to worker, `Out` from worker to page) travels
-as `encode((Int32(k), msg))`, `k` the 1-based position of `typeof(msg)` in `Ts`.
+as `encode((Int32(k), msg))`, `k` the 1-based position of `typeof(msg)` in `Ts`. Kind 0 is the computation's failure,
+`encode((Int32(0), text))`, the last frame from a worker: the page keeps it, and `foreach_received` throws
+`ServiceFailed(text)` on it, on every call.

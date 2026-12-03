@@ -202,12 +202,18 @@
 end
 
 @testitem "web_worker: the module of a service's worker" setup = [Web] begin
+    import WasmPages
+    using WasmPages: WasmModule
     m = Isolates.web_worker(Web.ECHO)
     @test m.name == Isolates.service_name(Web.ECHO)
     p = only(m.parts)
     @test [e.name for e in p.entries] == ["isolates_main"]
-    @test basename(only(p.js).file) == "isolates_service.mjs"
-    @test only(p.js).suspending
+    @test basename.(getfield.(p.js, :file)) == ["isolates_service.mjs", "isolates_frames.mjs"]
+    @test first(p.js).suspending
+    # the page's part, given twice (e.g. by two packages): once
+    m = WasmPages.merge_parts(WasmModule("main", Isolates.web_page_part(), Isolates.web_page_part()))
+    @test basename.(getfield.(m.js, :file)) == ["isolates_page.mjs", "isolates_frames.mjs"]
+    @test length(m.config.extra_patches) == 1
 end
 
 @testitem "browser: services in Web Workers of a page in headless Chromium" setup = [Web] begin
@@ -215,7 +221,7 @@ end
     out = Web.build(mktempdir())
     # the page without the worker script: the workers' error event
     noworker = cp(out, mktempdir(); force = true)
-    rm(joinpath(noworker, "isolates_worker.mjs"))
+    rm(joinpath(noworker, "wasm_pages_worker.mjs"))
 
     js = (; x = "const x = wasmPages.modules.main.exports, P = wasmPages;",
             n = "(id) => P.got[id]?.length ?? 0")
@@ -298,7 +304,7 @@ end
     pongs(n) = [[1, i] for i in 1:n]
     texts = Dict("construct" => "failed in S(link)", "receive" => "KindFailed: failed in receive! of kind 1",
                  "step" => "ArgumentError: failed in step!", "trap" => "RuntimeError: memory access out of bounds",
-                 "load" => "Error: missing imports: isolates_test_absent.absent")
+                 "load" => "Could not load: Error: missing imports: isolates_test_absent.absent")
     for (name, n) in ["construct" => 2, "receive" => 2, "step" => 3, "trap" => 3, "load" => 0]
         @test f[name].got == pongs(n)
         @test f[name].text == texts[name]
