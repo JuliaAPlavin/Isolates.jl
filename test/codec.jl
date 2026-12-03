@@ -60,6 +60,9 @@ end
         Int8[] => z(8),
         Int8[7, 8] => UInt8[2; z(7); 7; 8],
         Int8[1 2 3; 4 5 6] => UInt8[2; z(7); 3; z(7); 1; 4; 2; 5; 3; 6],
+        [1.5, -2.0] => UInt8[2; z(7); z(6); 0xf8; 0x3f; z(7); 0xc0],
+        [true, false] => UInt8[2; z(7); 1; 0],
+        ['a', 'é'] => UInt8[2; z(7); 0; 0; 0; 0x61; 0; 0; 0xa9; 0xc3],
         zeros(Int8, 2, 0) => UInt8[2; z(7); z(8)],
         ["a", ""] => UInt8[2; z(7); 1; z(7); 0x61; z(8)],
         Union{Nothing,UInt8}[nothing, 3] => UInt8[2; z(7); 0; 1; 3],
@@ -88,6 +91,7 @@ end
         StructArray(a = [1 2; 3 4], b = [1.0 2.0; 3.0 4.0]),
     ]
         @test isequal(@inferred(decode(typeof(x), encode(x))), x)
+        @test Isolates.encoded_size(x) == length(encode(x))
     end
     t = Tree(1, [Tree(2, Tree[]), Tree(3, [Tree(4, Tree[])])])
     @test decode(Tree, encode(t)).kids[2].kids[1].v == 4
@@ -99,6 +103,12 @@ end
     b = [0xee; encode((Int16(-2), "x")); 0xee]
     @test decode(Tuple{Int16,String}, view(b, 2:lastindex(b)-1)) == (-2, "x")
     @test decode(Int8, reshape(UInt8[7], 1)) === Int8(7)
+    # arrays of numbers, Bools and Chars (copied as memory) from contiguous bytes or any others
+    for x in [[1.5, -2.0, NaN], rand(Float32, 3, 4), [true, false, true], ['a', '∀'], Int16[]]
+        padded = [0xee; encode(x); 0xee]
+        @test isequal(decode(typeof(x), view(padded, 2:lastindex(padded)-1)), x)
+        @test isequal(decode(typeof(x), view(padded, 2:1:lastindex(padded)-1)), x)
+    end
 end
 
 @testitem "codec errors" setup = [Types] begin
@@ -116,6 +126,7 @@ end
         (String, UInt8[5; z(7); 0x61], "size (5,) beyond the 1 bytes left"),
         (String, fill(0xff, 8), "negative size (-1,)"),
         (Vector{Int16}, UInt8[2; z(7); 1; 0; 2], "size (2,) beyond the 3 bytes left"),
+        (Vector{Bool}, UInt8[3; z(7); 1; 0; 7], "a Bool encoded as the byte 7"),
         (Matrix{Int8}, UInt8[fill(0xff, 7); 0x7f; fill(0xff, 7); 0x7f],
          "size (9223372036854775807, 9223372036854775807) beyond the 0 bytes left"),
         (Vector{Tuple{}}, UInt8[0xff; z(6); 0x80], "negative size (-9223372036854775553,)"),

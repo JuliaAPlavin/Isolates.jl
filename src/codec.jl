@@ -3,6 +3,9 @@
 
 const Bits = Union{Base.BitInteger, Base.IEEEFloat, Bool, Char}
 
+# arrays of `Bits` are copied as their memory, which is the encoding on a little-endian host (as WebAssembly)
+@assert ENDIAN_BOM == 0x04030201 "Isolates' encoding needs a little-endian host"
+
 unsigned_of(::Type{T}) where {T} = unsigned_of(Val(sizeof(T)))
 unsigned_of(::Val{1}) = UInt8
 unsigned_of(::Val{2}) = UInt16
@@ -61,7 +64,24 @@ codec_check(@nospecialize(D)) = (err = declared_error(D); err === nothing ? noth
 
 The bytes of `x`, its type being the schema (README, "Wire format"). Types that cannot be encoded: `ArgumentError`.
 """
-@generated encode(x) = something(codec_check(x), :(encode!(UInt8[], x)))
+@generated encode(x) = something(codec_check(x), :(encode!(sizehint!(UInt8[], encoded_size(x)), x)))
+
+"""
+The number of bytes `x` encodes to. (Typed `Int` where it recurses into the parts of `x`: inference gives up on the
+recursion of nested types.)
+"""
+encoded_size(x::Bits) = sizeof(x)
+encoded_size(x::Enum) = sizeof(Base.Enums.basetype(typeof(x)))
+encoded_size(s::String) = 8 + ncodeunits(s)
+encoded_size(a::Array{<:Bits}) = 8 * ndims(a) + sizeof(a)
+encoded_size(a::Array{T}) where {T} = 8 * ndims(a) + sum(x -> encoded_size_declared(x, T)::Int, a; init = 0)
+@generated encoded_size(x::T) where {T} =
+    Expr(:call, :+, 0, (:(encoded_size_declared(getfield(x, $i), $(fieldtype(T, i)))::Int) for i in 1:fieldcount(T))...)
+
+@generated function encoded_size_declared(x, ::Type{D}) where {D}
+    V = optional_part(D)
+    V === nothing ? :(encoded_size(x)) : :(x === nothing ? 1 : 1 + encoded_size(x::$V))
+end
 
 function encode!(b::Vector{UInt8}, x::Bits)
     u = reinterpret(unsigned_of(typeof(x)), x)
@@ -74,6 +94,13 @@ function encode!(b::Vector{UInt8}, x::Bits)
 end
 encode!(b::Vector{UInt8}, x::Enum) = encode!(b, Integer(x))
 encode!(b::Vector{UInt8}, s::String) = append!(encode!(b, Int64(ncodeunits(s))), codeunits(s))
+function encode!(b::Vector{UInt8}, a::Array{<:Bits})
+    foreach(n -> encode!(b, Int64(n)), size(a))
+    i = length(b)
+    resize!(b, i + sizeof(a))
+    GC.@preserve a b unsafe_copyto!(pointer(b, i + 1), Ptr{UInt8}(pointer(a)), sizeof(a))
+    b
+end
 function encode!(b::Vector{UInt8}, a::Array{T}) where {T}
     foreach(n -> encode!(b, Int64(n)), size(a))
     for x in a
@@ -139,6 +166,16 @@ function decode!(r::Reader, ::Type{T}) where {T<:Bits}
 end
 decode!(r::Reader, ::Type{T}) where {T<:Enum} = T(decode!(r, Base.Enums.basetype(T)))
 decode!(r::Reader, ::Type{String}) = String(r.bytes[take_range!(r, decode_count!(r, 1))])
+function decode!(r::Reader, ::Type{Array{T,N}}) where {T<:Bits,N}
+    dims = ntuple(_ -> decode!(r, Int64), Val(N))
+    a = Array{T,N}(undef, check_count(r, dims, sizeof(T)))
+    range = take_range!(r, sizeof(a))
+    # (Bools checked in the input, whose other bits a Bool does not keep; `maximum` vectorizes)
+    T === Bool && maximum(view(r.bytes, range); init = 0x00) > 0x01 &&
+        throw(ArgumentError(string("a Bool encoded as the byte ", r.bytes[range[findfirst(>(0x01), view(r.bytes, range))]])))
+    copy_bytes!(a, r.bytes, range)
+    a
+end
 function decode!(r::Reader, ::Type{Array{T,N}}) where {T,N}
     dims = ntuple(_ -> decode!(r, Int64), Val(N))
     a = Array{T,N}(undef, check_count(r, dims, min_bytes(T)))
@@ -147,6 +184,11 @@ function decode!(r::Reader, ::Type{Array{T,N}}) where {T,N}
     end
     a
 end
+"Bytes `range` of `bytes` copied into the memory of `a`."
+copy_bytes!(a::Array, bytes::Union{DenseVector{UInt8}, Base.FastContiguousSubArray{UInt8, 1, <:DenseVector{UInt8}}}, range) =
+    GC.@preserve a bytes unsafe_copyto!(Ptr{UInt8}(pointer(a)), pointer(bytes, first(range)), length(range))
+copy_bytes!(a::Array, bytes::AbstractVector{UInt8}, range) = copyto!(reinterpret(UInt8, vec(a)), view(bytes, range))
+
 @generated function decode!(r::Reader, ::Type{T}) where {T}
     err = codec_check(T)
     err === nothing || return err

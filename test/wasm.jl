@@ -27,6 +27,7 @@
         Msg(alpha, Inner(nothing, (0f0, 'b')), (s = "", v = Int16[]), zeros(0, 2), nothing),
         [nothing, 0x0102, nothing], ["a", "bc", ""], fill(Int8(1), 2, 0, 3), (1, (2.0, "x"), (a = true,)),
         StructArray(a = [1, 2], b = ["x", "yz"]),
+        [true, false, true], ['a', '∀'], Float32[1.5 -2; 0 NaN],
     )
     const FRAMED = (Ping(-7), FIXTURES[15])
     const BAD = (UInt8[1, 2, 3], UInt8[1, 0, 0, 0, 9])
