@@ -1,11 +1,16 @@
 [deps]
+Emscripten_jll = "058ef644-67eb-5a29-90d9-5c2c0e87f70f"
 Isolates = "0cda5111-3d60-4e5d-ae51-5263cf84f124"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 NodeJS_24_jll = "30a2228f-09fe-513d-9563-0d10bd40449a"
 StructArrays = "09ab397b-f2b6-538f-b94a-2f83cf4a842a"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 WasmCodegen = "5b0f1d7e-3c2a-4e8b-9a61-7d2f4c8e1a93"
+WasmPages = "09df5619-a00e-46c9-bdc3-b2cc90af018b"
 
 [sources]
+Emscripten_jll = {path = "../../Emscripten_jll"}
 Isolates = {path = ".."}
 WasmCodegen = {url = "https://github.com/aplavin/WasmCodegen.jl", rev = "c-libraries"}
+WasmPages = {url = "git@github.com:aplavin/WasmPages.jl.git", rev = "main"}

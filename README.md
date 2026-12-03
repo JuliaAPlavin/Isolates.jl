@@ -11,9 +11,9 @@ import Isolates: receive!, busy, step!
 struct Square; x::Float64; end
 struct Squared; x::Float64; y::Float64; end
 
-mutable struct Squarer
-    const link::Link{Tuple{Squared}, Tuple{Square}}
-    const pending::Vector{Float64}
+struct Squarer{L}
+    link::L   # a Link{Tuple{Squared}, Tuple{Square}}
+    pending::Vector{Float64}
 end
 Squarer(link) = Squarer(link, Float64[])
 receive!(s::Squarer, m::Square) = push!(s.pending, m.x)
@@ -40,6 +40,30 @@ end
   the messages sent before it, and throws `ServiceFailed` (its `message`: the exception's `showerror` text) on that
   call and every later one.
 - Natively `connect` starts the computation with `Threads.@spawn` (`:default` pool); run Julia with `-t auto`.
+
+## In the browser (with WasmPages)
+
+```julia
+using WasmPages, Isolates
+WasmPages.build("dist", WasmModule("main", Isolates.web_page_part(), app_parts...),
+                Isolates.web_worker(SQUARER, worker_parts...); title = "My app")
+```
+
+- `Isolates.web_page_part()`: in the page's module, `connect(service)` starts a Web Worker (`isolates_worker.mjs`)
+  that loads the module of the service, `Isolates.web_worker(service, parts...)`, named
+  `Isolates.service_name(service)`.
+- Messages travel encoded (frames below), transferred, not copied. The worker runs the same loop as natively, one
+  `isolates_tick` per task (a `MessageChannel` message to itself, which unlike nested `setTimeout(0)` is not clamped),
+  so that the page's messages arrive between steps.
+- Failures that end as `ServiceFailed`: a Julia exception in `S(link)`, `receive!` or `step!` (its `showerror` text,
+  as natively where the Wasm module can compile that `showerror`); a trap or JavaScript error in the worker's module
+  (`String(e)`, e.g. `RuntimeError: memory access out of bounds`); the module failing to load
+  (`Error: missing imports: ...`); the worker's error event (its message, else `Worker <name>: error event`).
+- The computation is compiled for the type `S(link)` returns: it must be inferred concrete, so store the link with a
+  concrete type (a type parameter, as `Squarer{L}` with `link::L`).
+- `service_name(service)`: `S` written out fully qualified, with its parameters (`type_string`), every byte but ASCII
+  letters, digits and `.` as `_` and two hex digits: `SynchrayWeb.RenderSession{SynchrayWeb.WebGPUDevice}` is
+  `SynchrayWeb.RenderSession_7BSynchrayWeb.WebGPUDevice_7D`.
 
 ## Wire format: `encode(x)`, `decode(T, bytes)`
 
