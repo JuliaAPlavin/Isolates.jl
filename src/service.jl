@@ -21,8 +21,54 @@ Service(::Type{S}, ::Type{In}, ::Type{Out}) where {S, In<:Tuple, Out<:Tuple} = S
     err === nothing ? nothing : :(throw(ArgumentError($err)))
 end
 
-"The name of the computation of `service`: its type's module and name, `\"Module.Name\"`."
-service_name(::Service{S}) where {S} = string(parentmodule(S), '.', nameof(S))
+"""
+    service_name(service) -> String
+
+The name of `service`'s computation, distinct for every type `S` (type parameters included), and a file name (of its
+Web Worker's module): `S` written out fully qualified (`type_string`), with every byte but ASCII letters, digits and
+`.` written as `_` and its two uppercase hex digits. `SynchrayWeb.RenderSession{SynchrayWeb.WebGPUDevice}` →
+`SynchrayWeb.RenderSession_7BSynchrayWeb.WebGPUDevice_7D`. A constant: generated.
+"""
+@generated function service_name(::Service{S}) where {S}
+    name = escape_name(type_string(S))
+    ncodeunits(name) <= MAX_NAME ? name :
+        :(throw(ArgumentError(string("the service name of ", $S, " is longer than ", $MAX_NAME, " bytes: ", $name))))
+end
+
+# a file name of the name and the longest suffix of a module's files (`.c.wasm`) fits 255 bytes
+const MAX_NAME = 255 - ncodeunits(".c.wasm")
+
+"""
+`T` written out: a type by its module path and name, then its parameters in braces, comma-separated; a union as
+`Union{...}` of its members; a type variable by its name; another parameter value by `repr`, inside its type's
+name and parentheses unless an `Int64`, `Float64`, `Bool`, `Char`, `Symbol`, `nothing` or `String`. Independent of what is
+visible where it is printed.
+"""
+function type_string(@nospecialize(T))
+    T isa TypeVar && return string(T.name)
+    T isa Core.TypeofVararg &&
+        return string("Vararg{", type_string(T.T), isdefined(T, :N) ? string(',', type_string(T.N)) : "", '}')
+    if T isa UnionAll
+        B = Base.unwrap_unionall(T)
+        B isa DataType && B.name.wrapper === T && return name_string(B.name)
+        return string(type_string(T.body), " where ", type_string(T.var))
+    end
+    T isa Union && return string("Union{", join(map(type_string, Base.uniontypes(T)), ','), '}')
+    T isa DataType || return value_string(T)
+    isempty(T.parameters) && !(T <: Tuple) ? name_string(T.name) :
+        string(name_string(T.name), '{', join(map(type_string, T.parameters), ','), '}')
+end
+
+# literals of these types are of their type; other values carry it
+value_string(@nospecialize(x)) =
+    x isa Union{Int64, Float64, Bool, Char, Symbol, Nothing, String} ? repr(x) : string(type_string(typeof(x)), '(', repr(x), ')')
+
+name_string(n::Core.TypeName) = join([fullname(n.module)...; n.name], '.')
+
+escape_name(s::String) = join(map(codeunits(s)) do b
+    c = Char(b)
+    isascii(c) && (isletter(c) || isdigit(c) || c == '.') ? string(c) : string('_', uppercase(string(b; base = 16, pad = 2)))
+end)
 
 "One end of a connection: send messages of the types of `Send`, receive those of `Receive`; `T` the transport."
 struct Link{Send<:Tuple, Receive<:Tuple, T}
@@ -127,3 +173,22 @@ function foreach_received(f::F, link::Link{<:Tuple, Receive, <:Channels}) where 
     end
     nothing
 end
+
+## browser (extension IsolatesWasmPagesExt, with WasmPages)
+
+"""
+    web_page_part() -> WasmPages.Part
+
+The part of a page's main module that lets it `connect` to services: each in a Web Worker running the module
+`web_worker(service)` built next to it.
+"""
+function web_page_part end
+
+"""
+    web_worker(service, parts::WasmPages.Part...) -> WasmPages.WasmModule
+
+The module of `service`'s Web Worker, named `service_name(service)`, with `parts` (what the computation needs beyond
+Isolates, e.g. its own imports). Call it at build time, not while a package precompiles: it defines the slot holding
+the computation. The computation's type `S(link)` returns must be inferred concrete.
+"""
+function web_worker end

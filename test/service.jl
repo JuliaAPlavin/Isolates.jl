@@ -113,7 +113,6 @@ end
         @test_throws ArgumentError(text) Service(Echo, In, Out)
         @test_throws ArgumentError(text) Service{Echo, In, Out}()
     end
-    @test Isolates.service_name(Services.ECHO) == "$(parentmodule(Echo)).Echo"
 end
 
 @testitem "native service: 1000 messages in order, both ways" setup = [Services] begin
@@ -182,4 +181,25 @@ end
     sleep(0.1)
     @test foreach_received(m -> error("no message expected"), a) === nothing
     @test foreach_received(m -> error("no message expected"), b) === nothing
+end
+
+@testitem "service_name: of the whole type, a file name" begin
+    using Isolates: service_name
+    name(S) = service_name(Service(S, Tuple{}, Tuple{}))
+    for (S, expected) in [
+        Some{Int8} => "Base.Some_7BCore.Int8_7D",
+        Some => "Base.Some",
+        Val{:a} => "Base.Val_7B_3Aa_7D",
+        Val{3} => "Base.Val_7B3_7D",
+        Val{Int8(3)} => "Base.Val_7BCore.Int8_283_29_7D",
+        Val{Union{Nothing,Int8}} => "Base.Val_7BUnion_7BCore.Nothing_2CCore.Int8_7D_7D",
+        Val{Tuple{}} => "Base.Val_7BCore.Tuple_7B_7D_7D",
+        Val{Vector} => "Base.Val_7BCore.Array_7BT_2C1_7D_20where_20T_7D",
+    ]
+        @test name(S) == expected
+        @test occursin(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", name(S))
+    end
+    @test (@inferred service_name(Service(Some{Int8}, Tuple{}, Tuple{}))) == "Base.Some_7BCore.Int8_7D"
+    long = Val{ntuple(identity, 100)}
+    @test_throws ArgumentError name(long)
 end
