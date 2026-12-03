@@ -4,9 +4,10 @@ browser a Web Worker (extension `IsolatesWasmPagesExt`) fed by encoded messages.
 """
 module Isolates
 
-export encode, decode
+export Service, Link, connect, send, foreach_received, receive!, busy, step!, ServiceFailed, encode, decode
 
 include("codec.jl")
 include("messages.jl")
+include("service.jl")
 
 end
