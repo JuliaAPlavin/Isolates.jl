@@ -1,4 +1,4 @@
-module IsolatesStructArraysExt
+module StructArraysExt
 
 using StructArrays: StructArray, components
 import Isolates: encode!, decode!, encoded_size

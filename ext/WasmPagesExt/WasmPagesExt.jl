@@ -1,4 +1,4 @@
-module IsolatesWasmPagesExt
+module WasmPagesExt
 
 import Isolates: send, foreach_received, web_page_part, web_worker, wait_message, between_steps, stop
 using Isolates: Isolates, Service, Link, run_service, service_name, encode_frame, decode_frame
@@ -37,7 +37,7 @@ const FRAMES_JS = JSPart(file = joinpath(@__DIR__, "isolates_frames.mjs"))
 
 web_page_part() = Part(js = [JSPart(file = joinpath(@__DIR__, "isolates_page.mjs"), import_libraries = [IMPORTS]), FRAMES_JS],
                        config = (; extra_patches = [joinpath(@__DIR__, "connect_patch.jl")],
-                                   patch_bindings = [:Isolates => Isolates, :IsolatesWasmPagesExt => @__MODULE__]))
+                                   patch_bindings = [:Isolates => Isolates, :WasmPagesExt => @__MODULE__]))
 
 ## the worker: the computation's end
 

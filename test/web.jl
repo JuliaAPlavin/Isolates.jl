@@ -5,7 +5,7 @@
     using WasmPages.WasmCodegen: Entry
     import JSON, NodeJS_24_jll
 
-    const PagePort = Base.get_extension(Isolates, :IsolatesWasmPagesExt).PagePort
+    const PagePort = Base.get_extension(Isolates, :WasmPagesExt).PagePort
 
     ## services (natively too)
 

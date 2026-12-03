@@ -170,7 +170,7 @@ function foreach_received(f::F, link::Link{<:Tuple, Receive, <:Channels}) where 
     nothing
 end
 
-## browser (extension IsolatesWasmPagesExt, with WasmPages)
+## browser (extension WasmPagesExt, with WasmPages)
 
 """
     web_page_part() -> WasmPages.Part
